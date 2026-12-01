@@ -5,7 +5,6 @@ import '../routes.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/validators.dart';
-import '../widgets/app_card.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/backdrop.dart';
 import '../widgets/gradient_button.dart';
@@ -17,7 +16,6 @@ class AdminLoginPage extends StatefulWidget {
   @override
   State<AdminLoginPage> createState() => _AdminLoginPageState();
 }
-
 class _AdminLoginPageState extends State<AdminLoginPage> {
   static const Gradient _adminGradient = LinearGradient(
     colors: [AppColors.orange, Color(0xFFFFB35C)],
@@ -134,8 +132,6 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                         gradient: _adminGradient,
                         onPressed: _loading ? null : _authenticate,
                       ),
-                      const SizedBox(height: 20),
-                      const _DemoHint(),
                       const SizedBox(height: 12),
                       TextButton.icon(
                         onPressed: () => Routes.back(context),
@@ -216,32 +212,6 @@ class _ErrorBanner extends StatelessWidget {
                 fontWeight: FontWeight.w600,
                 fontSize: 13.5,
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Prototype-only reminder of the demo credentials.
-class _DemoHint extends StatelessWidget {
-  const _DemoHint();
-
-  @override
-  Widget build(BuildContext context) {
-    return const AppCard(
-      color: AppColors.surfaceAlt,
-      child: Row(
-        children: [
-          Icon(Icons.info_outline_rounded, color: AppColors.textMuted),
-          SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'Demo credentials\n'
-              'Admin ID: ${AppState.adminId}\n'
-              'Passcode: ${AppState.adminPasscode}',
-              style: AppText.caption,
             ),
           ),
         ],

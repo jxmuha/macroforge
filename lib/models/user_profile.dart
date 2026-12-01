@@ -7,7 +7,6 @@ class UserProfile {
     required this.proteinTarget,
     required this.carbsTarget,
     required this.fatTarget,
-    this.streak = 5, // mock value for the dashboard pill
   });
 
   final String name;
@@ -16,7 +15,6 @@ class UserProfile {
   final int proteinTarget;
   final int carbsTarget;
   final int fatTarget;
-  final int streak;
 
   String get firstName {
     final parts = name.trim().split(RegExp(r'\s+'));

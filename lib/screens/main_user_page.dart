@@ -170,11 +170,6 @@ class _Header extends StatelessWidget {
           runSpacing: 8,
           children: [
             _Pill(
-              icon: Icons.local_fire_department_rounded,
-              label: '${user.streak}-day streak',
-              color: AppColors.orange,
-            ),
-            _Pill(
               icon: over ? Icons.warning_amber_rounded : Icons.track_changes_rounded,
               label: over ? 'Over target' : '$percent% of goal',
               color: over ? AppColors.danger : AppColors.neon,

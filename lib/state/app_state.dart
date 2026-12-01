@@ -10,10 +10,6 @@ import '../models/user_profile.dart';
 class AppState extends ChangeNotifier {
   AppState() : _foods = [];
 
-  /// Local-development admin credentials seeded in the XAMPP database.
-  static const String adminId = 'ADMIN001';
-  static const String adminPasscode = 'forge2026';
-
   final List<FoodItem> _foods;
   final List<LogEntry> _log = [];
   UserProfile? _user;
