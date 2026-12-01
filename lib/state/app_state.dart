@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 
 import '../api_services.dart';
-import '../data/mock_foods.dart';
 import '../models/food_item.dart';
 import '../models/log_entry.dart';
 import '../models/user_profile.dart';
@@ -9,7 +8,7 @@ import '../models/user_profile.dart';
 /// App-wide state. Foods and accounts use the API; the daily log stays local.
 /// Screens read it through [AppScope] and rebuild on [notifyListeners].
 class AppState extends ChangeNotifier {
-  AppState() : _foods = List<FoodItem>.of(mockFoods);
+  AppState() : _foods = [];
 
   /// Local-development admin credentials seeded in the XAMPP database.
   static const String adminId = 'ADMIN001';
@@ -50,10 +49,9 @@ class AppState extends ChangeNotifier {
 
   // ------------------------------------------------------------------- auth
 
-  /// Sets the authenticated user. Sample meals keep the demo dashboard populated.
+  /// Sets the authenticated user.
   void signIn(UserProfile profile) {
     _user = profile;
-    if (_log.isEmpty) _seedDemoLog();
     notifyListeners();
   }
 
@@ -138,41 +136,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ------------------------------------------------------------------- mock
-
-  void _seedDemoLog() {
-    final now = DateTime.now();
-    DateTime today(int hour, int minute) =>
-        DateTime(now.year, now.month, now.day, hour, minute);
-    FoodItem food(String id) => _foods.firstWhere((f) => f.id == id);
-
-    _log.addAll([
-      LogEntry(
-        id: 'log_${_nextLogId++}',
-        food: food('oats'),
-        servings: 1,
-        loggedAt: today(7, 30),
-      ),
-      LogEntry(
-        id: 'log_${_nextLogId++}',
-        food: food('eggs'),
-        servings: 3,
-        loggedAt: today(7, 40),
-      ),
-      LogEntry(
-        id: 'log_${_nextLogId++}',
-        food: food('chicken'),
-        servings: 1.5,
-        loggedAt: today(12, 45),
-      ),
-      LogEntry(
-        id: 'log_${_nextLogId++}',
-        food: food('rice'),
-        servings: 1,
-        loggedAt: today(12, 50),
-      ),
-    ]);
-  }
 }
 
 /// Makes [AppState] available to the widget tree.
