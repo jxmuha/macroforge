@@ -68,6 +68,7 @@ function api_food_record(array $row): array
         'name' => $row['name'],
         'category' => $row['category'],
         'serving_size' => $row['serving_size'],
+        'image_url' => $row['image_url'] ?? null,
         'calories' => (int) $row['calories'],
         'protein' => (float) $row['protein'],
         'carbs' => (float) $row['carbs'],

@@ -10,7 +10,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
 
 try {
     $result = api_db()->query(
-        'SELECT id, name, category, serving_size,
+        'SELECT id, name, category, serving_size, image_url,
                 calories_per_serving AS calories,
                 protein_grams AS protein, carbs_grams AS carbs, fat_grams AS fat
          FROM food_items ORDER BY id DESC'

@@ -6,7 +6,7 @@ log is still demo-only and stored in memory.
 
 ## Run it
 
-This archive contains `lib/`, `test/` and `pubspec.yaml`. Generate the platform folders once, then run:
+This archive contains `lib/`, `assets/`, `test/` and `pubspec.yaml`. Generate the platform folders once, then run:
 
 ```bash
 cd macroforge
@@ -32,12 +32,13 @@ Admin demo credentials: **ADMIN001** / **forge2026** (see `lib/state/app_state.d
 ## Structure
 
 ```
+assets/foods/              eight bundled starter food photos
+images/                    food-photo-attributions.md
 lib/
   main.dart                 app root + AppScope (InheritedNotifier state)
   routes.dart               route names, guards, fade+slide transition, helpers
   theme/                    colours, text styles, ThemeData, category styling
   models/                   FoodItem, LogEntry, UserProfile
-  data/mock_foods.dart      20 pre-loaded foods (Chicken, Rice, Omena, Eggs, ...)
   state/app_state.dart      user, food database, daily log, admin session
   utils/                    formatting + form validators
   widgets/                  GradientButton, AppTextField, CalorieRing, MacroBar,
@@ -45,21 +46,31 @@ lib/
   screens/                  the five pages
 ```
 
-Foods fetched from and added to the API appear on the Food Selection page;
-the daily food log remains in memory.
+The eight starter foods are shared through the API. Admin-added foods can
+include a photo uploaded from the device. The daily food log remains in memory.
+The bundled starter photo credits are listed in
+`images/food-photo-attributions.md`.
 
 ## Connect to XAMPP
 
 1. Start **Apache** and **MySQL** in the XAMPP Control Panel.
-2. Copy `bootstrap.php`, `get_foods.php`, `admin_add_food.php`, and `auth.php`
-   from `backend\macroforge_api` into `C:\xampp\htdocs\macroforge_api`. Keep
-   your existing `db_connect.php`; the API uses that file to connect to MySQL.
+2. Copy the contents of `backend\macroforge_api` into
+   `C:\xampp\htdocs\macroforge_api`. Keep your existing `db_connect.php`; the
+   API uses that file to connect to MySQL.
 3. In phpMyAdmin, select the existing **MACRO FORGE** database and import
-   `backend\macroforge_api\schema.sql`. It adds the `serving_size` column to
-   `food_items` and inserts the app's sample foods. Run this SQL only once.
+   `backend\macroforge_api\schema.sql`. It adds the serving-size and image
+   columns and inserts the eight starter foods. Run this SQL only once. If
+   you already applied the previous schema, import
+   `backend\macroforge_api\food_images_migration.sql` instead; do not run both.
+   The migration replaces the legacy starter set with eight foods and keeps
+   other admin-added foods.
 4. In the same database, import `backend\macroforge_api\auth_schema.sql`. It
    creates admin-session storage and seeds the development admin account.
-5. On an Android emulator, run the app with its default API URL:
+5. Make sure Apache can write to `C:\xampp\htdocs\macroforge_api\uploads`.
+   Admin uploads accept JPEG, PNG, and WebP files up to 5 MB. If PHP's upload
+   limits are lower, set `upload_max_filesize` to `5M` and `post_max_size` to
+   at least `6M` in `php.ini`, then restart Apache.
+6. On an Android emulator, run the app with its default API URL:
 
    ```bash
    flutter run
@@ -67,7 +78,7 @@ the daily food log remains in memory.
 
    The default `http://10.0.2.2/macroforge_api` address reaches the Windows
    host from the standard Android emulator.
-6. On a physical phone, connect it to the same Wi-Fi as the PC, find the PC's
+7. On a physical phone, connect it to the same Wi-Fi as the PC, find the PC's
    IPv4 address with `ipconfig`, then pass that address when launching Flutter:
 
    ```bash
@@ -75,7 +86,7 @@ the daily food log remains in memory.
    ```
 
    Allow Apache through Windows Firewall if the phone cannot reach it.
-7. Confirm the API responds by opening
+8. Confirm the API responds by opening
    `http://YOUR_HOST/macroforge_api/get_foods.php` in a browser. It should show
    a JSON array.
 

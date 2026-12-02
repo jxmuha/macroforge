@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 
 import 'models/user_profile.dart';
 
@@ -16,6 +17,15 @@ class ApiService {
       return 'http://10.0.2.2/macroforge_api';
     }
     return 'http://localhost/macroforge_api';
+  }
+
+  static Uri imageUri(String imageUrl) {
+    final uri = Uri.tryParse(imageUrl);
+    if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+      return uri;
+    }
+    final apiBaseUrl = baseUrl.endsWith('/') ? baseUrl : '$baseUrl/';
+    return Uri.parse(apiBaseUrl).resolve(imageUrl);
   }
 
   static Future<List<Map<String, dynamic>>> getFoods() async {
@@ -120,11 +130,14 @@ class ApiService {
     required double protein,
     required double carbs,
     required double fat,
+    XFile? image,
   }) async {
-    final response = await http.post(
+    final request = http.MultipartRequest(
+      'POST',
       Uri.parse('$baseUrl/admin_add_food.php'),
-      headers: {'Authorization': 'Bearer $adminToken'},
-      body: {
+    )
+      ..headers['Authorization'] = 'Bearer $adminToken'
+      ..fields.addAll({
         'name': name,
         'category': category,
         'serving_size': servingSize,
@@ -132,8 +145,18 @@ class ApiService {
         'protein': protein.toString(),
         'carbs': carbs.toString(),
         'fat': fat.toString(),
-      },
-    ).timeout(_timeout);
+      });
+    if (image != null) {
+      request.files.add(http.MultipartFile.fromBytes(
+        'image',
+        await image.readAsBytes(),
+        filename: image.name,
+      ));
+    }
+
+    final streamedResponse = await request.send().timeout(_timeout);
+    final response =
+        await http.Response.fromStream(streamedResponse).timeout(_timeout);
     final decoded = _decodeResponse(response);
 
     if (response.statusCode == 201 && decoded is Map) {

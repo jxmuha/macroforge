@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../api_services.dart';
 import '../models/food_item.dart';
@@ -32,7 +33,10 @@ class _AdminFoodAdditionPageState extends State<AdminFoodAdditionPage> {
   final _protein = TextEditingController();
   final _carbs = TextEditingController();
   final _fat = TextEditingController();
+  final _imagePicker = ImagePicker();
   String _category = _defaultCategory;
+  XFile? _image;
+  Uint8List? _imageBytes;
   bool _isSaving = false;
 
   /// Allows digits with up to 2 decimals, e.g. "12.5".
@@ -60,7 +64,31 @@ class _AdminFoodAdditionPageState extends State<AdminFoodAdditionPage> {
       protein: double.tryParse(_protein.text) ?? 0,
       carbs: double.tryParse(_carbs.text) ?? 0,
       fat: double.tryParse(_fat.text) ?? 0,
+      imageUrl: _image == null ? null : 'preview',
     );
+  }
+
+  Future<void> _pickImage() async {
+    try {
+      final image = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 85,
+      );
+      if (image == null) return;
+      final bytes = await image.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _image = image;
+        _imageBytes = bytes;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not select image: $error')),
+      );
+    }
   }
 
   /// Fills calories from the macros: 4 kcal/g protein & carbs, 9 kcal/g fat.
@@ -99,6 +127,7 @@ class _AdminFoodAdditionPageState extends State<AdminFoodAdditionPage> {
         protein: double.parse(_protein.text.trim()),
         carbs: double.parse(_carbs.text.trim()),
         fat: double.parse(_fat.text.trim()),
+        image: _image,
       ));
       if (!mounted) return;
 
@@ -109,7 +138,10 @@ class _AdminFoodAdditionPageState extends State<AdminFoodAdditionPage> {
       for (final c in [_name, _serving, _calories, _protein, _carbs, _fat]) {
         c.clear();
       }
-      setState(() {}); // refresh the preview card
+      setState(() {
+        _image = null;
+        _imageBytes = null;
+      });
 
       messenger
         ..hideCurrentSnackBar()
@@ -175,7 +207,11 @@ class _AdminFoodAdditionPageState extends State<AdminFoodAdditionPage> {
                 children: [
                   const Text('LIVE PREVIEW', style: AppText.label),
                   const SizedBox(height: 8),
-                  FoodCard(food: _preview),
+                  FoodCard(
+                    food: _preview,
+                    imageProvider:
+                        _imageBytes == null ? null : MemoryImage(_imageBytes!),
+                  ),
                 ],
               ),
             ),
@@ -198,6 +234,39 @@ class _AdminFoodAdditionPageState extends State<AdminFoodAdditionPage> {
                         onChanged: (_) => setState(() {}),
                         validator: (v) => Validators.required(v, 'Food name'),
                       ),
+                      const SizedBox(height: 14),
+                      OutlinedButton.icon(
+                        onPressed: _isSaving ? null : _pickImage,
+                        icon: const Icon(Icons.add_photo_alternate_outlined),
+                        label: Text(
+                          _image == null ? 'Choose food photo' : 'Change photo',
+                        ),
+                      ),
+                      if (_image != null) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _image!.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppText.caption,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Remove photo',
+                              onPressed: _isSaving
+                                  ? null
+                                  : () => setState(() {
+                                        _image = null;
+                                        _imageBytes = null;
+                                      }),
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       DropdownButtonFormField<String>(
                         initialValue: _category,

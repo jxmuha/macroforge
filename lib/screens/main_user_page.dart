@@ -5,12 +5,12 @@ import '../models/user_profile.dart';
 import '../routes.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
-import '../theme/category_style.dart';
 import '../utils/format.dart';
 import '../widgets/app_card.dart';
 import '../widgets/backdrop.dart';
 import '../widgets/calorie_ring.dart';
 import '../widgets/gradient_button.dart';
+import '../widgets/food_image.dart';
 import '../widgets/macro_bar.dart';
 import '../widgets/macro_pill.dart';
 import '../widgets/serving_sheet.dart';
@@ -170,7 +170,9 @@ class _Header extends StatelessWidget {
           runSpacing: 8,
           children: [
             _Pill(
-              icon: over ? Icons.warning_amber_rounded : Icons.track_changes_rounded,
+              icon: over
+                  ? Icons.warning_amber_rounded
+                  : Icons.track_changes_rounded,
               label: over ? 'Over target' : '$percent% of goal',
               color: over ? AppColors.danger : AppColors.neon,
             ),
@@ -334,22 +336,13 @@ class _LogTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final food = entry.food;
-    final color = categoryColor(food.category);
 
     return AppCard(
       padding: const EdgeInsets.fromLTRB(14, 14, 6, 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(categoryIcon(food.category), color: color, size: 22),
-          ),
+          FoodImage(food: food, size: 44),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

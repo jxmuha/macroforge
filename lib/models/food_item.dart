@@ -27,6 +27,7 @@ class FoodItem {
     required this.protein,
     required this.carbs,
     required this.fat,
+    this.imageUrl,
   });
 
   final String id;
@@ -37,6 +38,7 @@ class FoodItem {
   final double protein;
   final double carbs;
   final double fat;
+  final String? imageUrl;
 
   factory FoodItem.fromJson(Map<String, dynamic> json) {
     return FoodItem(
@@ -48,6 +50,7 @@ class FoodItem {
       protein: (json['protein'] as num).toDouble(),
       carbs: (json['carbs'] as num).toDouble(),
       fat: (json['fat'] as num).toDouble(),
+      imageUrl: json['image_url'] as String?,
     );
   }
 }
