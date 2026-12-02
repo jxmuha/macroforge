@@ -64,7 +64,7 @@ class ApiService {
       'carbs_target': carbsTarget.toString(),
       'fat_target': fatTarget.toString(),
     }, successStatus: 201);
-    return _userFromJson(Map<String, dynamic>.from(response['user'] as Map));
+    return _authenticatedUserFromJson(response);
   }
 
   static Future<UserProfile> loginUser({
@@ -76,7 +76,7 @@ class ApiService {
       'email': email,
       'password': password,
     });
-    return _userFromJson(Map<String, dynamic>.from(response['user'] as Map));
+    return _authenticatedUserFromJson(response);
   }
 
   static Future<String> loginAdmin({
@@ -118,7 +118,59 @@ class ApiService {
       proteinTarget: (json['target_protein'] as num).toInt(),
       carbsTarget: (json['target_carbs'] as num).toInt(),
       fatTarget: (json['target_fat'] as num).toInt(),
+      authToken: json['token'] as String?,
     );
+  }
+
+  static UserProfile _authenticatedUserFromJson(
+    Map<String, dynamic> response,
+  ) {
+    final token = response['token'];
+    if (token is! String || token.isEmpty) {
+      throw const FormatException('The API did not return a user token.');
+    }
+    return _userFromJson({
+      ...Map<String, dynamic>.from(response['user'] as Map),
+      'token': token,
+    });
+  }
+
+  static Future<Map<String, dynamic>> getDailyLog({
+    required String userToken,
+    required String date,
+  }) async {
+    final uri = Uri.parse('$baseUrl/daily_log.php').replace(
+      queryParameters: {'date': date},
+    );
+    final response = await http.get(
+      uri,
+      headers: {'Authorization': 'Bearer $userToken'},
+    ).timeout(_timeout);
+    final decoded = _decodeResponse(response);
+    if (response.statusCode == 200 && decoded is Map) {
+      return Map<String, dynamic>.from(decoded);
+    }
+    throw Exception(_errorMessage(decoded, response.statusCode));
+  }
+
+  static Future<void> saveDailyLog({
+    required String userToken,
+    required String date,
+    required List<Map<String, dynamic>> entries,
+  }) async {
+    final response = await http
+        .put(
+          Uri.parse('$baseUrl/daily_log.php'),
+          headers: {
+            'Authorization': 'Bearer $userToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'date': date, 'entries': entries}),
+        )
+        .timeout(_timeout);
+    final decoded = _decodeResponse(response);
+    if (response.statusCode == 200 && decoded is Map) return;
+    throw Exception(_errorMessage(decoded, response.statusCode));
   }
 
   static Future<Map<String, dynamic>> addFood({

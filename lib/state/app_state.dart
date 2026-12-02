@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api_services.dart';
 import '../models/food_item.dart';
@@ -7,18 +11,35 @@ import '../models/user_profile.dart';
 
 /// App-wide state. Foods and accounts use the API; the daily log stays local.
 /// Screens read it through [AppScope] and rebuild on [notifyListeners].
-class AppState extends ChangeNotifier {
-  AppState() : _foods = [];
+class AppState extends ChangeNotifier with WidgetsBindingObserver {
+  AppState({DateTime Function()? clock})
+      : _foods = [],
+        _clock = clock ?? DateTime.now,
+        _currentDay = _dateKey((clock ?? DateTime.now)()) {
+    WidgetsBinding.instance.addObserver(this);
+    _scheduleDayReset();
+  }
 
+  static const String _dailyLogPrefix = 'macroforge.dailyLog.';
   final List<FoodItem> _foods;
   final List<LogEntry> _log = [];
+  final DateTime Function() _clock;
+  String _currentDay;
+  String? _dailyLogKey;
+  String? _dailyLogPersistenceError;
+  String? _dailyLogSyncError;
+  Future<void> _pendingDailyLogSave = Future<void>.value();
+  Timer? _dayResetTimer;
+  int _nextLogId = 0;
+  bool _isDisposed = false;
+  bool _remoteDailyLogLoaded = false;
+  bool _localDailyLogDirty = false;
   UserProfile? _user;
   bool _isAdmin = false;
   String? _adminToken;
   bool _isLoadingFoods = false;
   bool _foodsLoaded = false;
   String? _foodsLoadError;
-  int _nextLogId = 0;
 
   // ---------------------------------------------------------------- getters
 
@@ -27,27 +48,55 @@ class AppState extends ChangeNotifier {
   String? get adminToken => _adminToken;
   bool get isLoadingFoods => _isLoadingFoods;
   String? get foodsLoadError => _foodsLoadError;
+  String? get dailyLogPersistenceError => _dailyLogPersistenceError;
+  String? get dailyLogSyncError => _dailyLogSyncError;
 
   List<FoodItem> get foods => List<FoodItem>.unmodifiable(_foods);
 
   /// Today's log, newest first.
   List<LogEntry> get logEntries {
+    _ensureCurrentDay();
     final copy = List<LogEntry>.of(_log);
     copy.sort((a, b) => b.loggedAt.compareTo(a.loggedAt));
     return copy;
   }
 
-  double get totalCalories =>
-      _log.fold<double>(0, (sum, e) => sum + e.calories);
-  double get totalProtein => _log.fold<double>(0, (sum, e) => sum + e.protein);
-  double get totalCarbs => _log.fold<double>(0, (sum, e) => sum + e.carbs);
-  double get totalFat => _log.fold<double>(0, (sum, e) => sum + e.fat);
+  double get totalCalories {
+    _ensureCurrentDay();
+    return _log.fold<double>(0, (sum, e) => sum + e.calories);
+  }
+
+  double get totalProtein {
+    _ensureCurrentDay();
+    return _log.fold<double>(0, (sum, e) => sum + e.protein);
+  }
+
+  double get totalCarbs {
+    _ensureCurrentDay();
+    return _log.fold<double>(0, (sum, e) => sum + e.carbs);
+  }
+
+  double get totalFat {
+    _ensureCurrentDay();
+    return _log.fold<double>(0, (sum, e) => sum + e.fat);
+  }
 
   // ------------------------------------------------------------------- auth
 
   /// Sets the authenticated user.
-  void signIn(UserProfile profile) {
+  Future<void> signIn(UserProfile profile) async {
     _user = profile;
+    _log.clear();
+    _nextLogId = 0;
+    _dailyLogPersistenceError = null;
+    _dailyLogSyncError = null;
+    _remoteDailyLogLoaded = profile.authToken == null;
+    _localDailyLogDirty = false;
+    _dailyLogKey =
+        '$_dailyLogPrefix${Uri.encodeComponent(profile.email.toLowerCase())}';
+    await _loadDailyLog();
+    await syncDailyLog();
+    if (_isDisposed) return;
     notifyListeners();
   }
 
@@ -56,6 +105,9 @@ class AppState extends ChangeNotifier {
     _isAdmin = false;
     _adminToken = null;
     _log.clear();
+    _dailyLogKey = null;
+    _remoteDailyLogLoaded = false;
+    _localDailyLogDirty = false;
     notifyListeners();
   }
 
@@ -103,35 +155,262 @@ class AppState extends ChangeNotifier {
 
   // -------------------------------------------------------------------- log
 
-  void addLogEntry(FoodItem food, double servings, {DateTime? at}) {
+  Future<void> addLogEntry(FoodItem food, double servings,
+      {DateTime? at}) async {
+    await _prepareDailyLogMutation();
     _log.add(LogEntry(
       id: 'log_${_nextLogId++}',
       food: food,
       servings: servings,
-      loggedAt: at ?? DateTime.now(),
+      loggedAt: at ?? _clock(),
     ));
+    _localDailyLogDirty = true;
     notifyListeners();
+    await _saveDailyLog();
   }
 
-  void updateLogServings(String id, double servings) {
+  Future<void> updateLogServings(String id, double servings) async {
+    await _prepareDailyLogMutation();
     final index = _log.indexWhere((e) => e.id == id);
     if (index == -1) return;
     _log[index] = _log[index].copyWith(servings: servings);
+    _localDailyLogDirty = true;
     notifyListeners();
+    await _saveDailyLog();
   }
 
-  void removeLogEntry(String id) {
+  Future<void> removeLogEntry(String id) async {
+    await _prepareDailyLogMutation();
+    final oldLength = _log.length;
     _log.removeWhere((e) => e.id == id);
+    if (_log.length == oldLength) return;
+    _localDailyLogDirty = true;
     notifyListeners();
+    await _saveDailyLog();
   }
 
   /// Puts a previously removed entry back (used by the "UNDO" snackbar).
-  void restoreLogEntry(LogEntry entry) {
+  Future<void> restoreLogEntry(LogEntry entry) async {
+    await _prepareDailyLogMutation();
     if (_log.any((e) => e.id == entry.id)) return;
+    if (_dateKey(entry.loggedAt) != _currentDay) return;
     _log.add(entry);
+    _localDailyLogDirty = true;
     notifyListeners();
+    await _saveDailyLog();
   }
 
+  Future<void> _loadDailyLog() async {
+    _ensureCurrentDay();
+    final key = _dailyLogKey;
+    if (key == null) return;
+    try {
+      await _pendingDailyLogSave;
+      final preferences = await SharedPreferences.getInstance();
+      if (_isDisposed || _dailyLogKey != key || _user == null) return;
+      if (_ensureCurrentDay()) return;
+      final stored = preferences.getString(key);
+      if (stored == null) return;
+
+      final saved = jsonDecode(stored);
+      if (saved is! Map<String, dynamic> ||
+          saved['date'] != _currentDay ||
+          saved['entries'] is! List) {
+        await preferences.remove(key);
+        return;
+      }
+
+      final entries = (saved['entries'] as List)
+          .map((entry) =>
+              LogEntry.fromJson(Map<String, dynamic>.from(entry as Map)))
+          .where((entry) => _dateKey(entry.loggedAt) == _currentDay)
+          .toList();
+      if (_isDisposed) return;
+      _log
+        ..clear()
+        ..addAll(entries);
+      for (final entry in entries) {
+        final id = int.tryParse(entry.id.replaceFirst('log_', ''));
+        if (id != null && id >= _nextLogId) _nextLogId = id + 1;
+      }
+      _dailyLogPersistenceError = null;
+    } catch (error) {
+      _dailyLogPersistenceError = error.toString();
+    }
+  }
+
+  Future<void> _prepareDailyLogMutation() async {
+    _ensureCurrentDay();
+    if (_user?.authToken != null && !_remoteDailyLogLoaded) {
+      await syncDailyLog();
+    }
+  }
+
+  Future<void> _saveDailyLog() async {
+    await _saveLocalDailyLog();
+    if (_remoteDailyLogLoaded) await _uploadDailyLog();
+  }
+
+  Future<void> _saveLocalDailyLog() {
+    final key = _dailyLogKey;
+    if (key == null) return Future<void>.value();
+
+    final payload = jsonEncode({
+      'date': _currentDay,
+      'entries': _log.map((entry) => entry.toJson()).toList(),
+    });
+    final save = _pendingDailyLogSave.then((_) async {
+      try {
+        final preferences = await SharedPreferences.getInstance();
+        await preferences.setString(key, payload);
+        if (_dailyLogKey == key) _dailyLogPersistenceError = null;
+      } catch (error) {
+        if (_dailyLogKey == key) {
+          _dailyLogPersistenceError = error.toString();
+        }
+      }
+      if (!_isDisposed) notifyListeners();
+    });
+    _pendingDailyLogSave = save;
+    return save;
+  }
+
+  bool _ensureCurrentDay() {
+    final today = _dateKey(_clock());
+    if (today == _currentDay) return false;
+
+    _currentDay = today;
+    _log.clear();
+    _nextLogId = 0;
+    _remoteDailyLogLoaded = _user?.authToken == null;
+    _localDailyLogDirty = false;
+    unawaited(_saveLocalDailyLog());
+    return true;
+  }
+
+  Future<void> syncDailyLog() async {
+    final user = _user;
+    final token = user?.authToken;
+    if (token == null) {
+      _remoteDailyLogLoaded = true;
+      return;
+    }
+
+    _ensureCurrentDay();
+    final date = _currentDay;
+    try {
+      final response = await ApiService.getDailyLog(
+        userToken: token,
+        date: date,
+      );
+      if (_isDisposed || _user?.authToken != token) return;
+      if (_ensureCurrentDay()) return;
+
+      final rows = response['entries'];
+      if (rows is! List) {
+        throw const FormatException('The API returned an invalid daily log.');
+      }
+
+      if (response['exists'] == true) {
+        if (_localDailyLogDirty) {
+          await ApiService.saveDailyLog(
+            userToken: token,
+            date: date,
+            entries: _log.map((entry) => entry.toJson()).toList(),
+          );
+          _localDailyLogDirty = false;
+        } else {
+          final entries = rows
+              .map((entry) =>
+                  LogEntry.fromJson(Map<String, dynamic>.from(entry as Map)))
+              .where((entry) => _dateKey(entry.loggedAt) == date)
+              .toList();
+          _log
+            ..clear()
+            ..addAll(entries);
+          _nextLogId = 0;
+          for (final entry in entries) {
+            final id = int.tryParse(entry.id.replaceFirst('log_', ''));
+            if (id != null && id >= _nextLogId) _nextLogId = id + 1;
+          }
+          await _saveLocalDailyLog();
+        }
+      } else {
+        await ApiService.saveDailyLog(
+          userToken: token,
+          date: date,
+          entries: _log.map((entry) => entry.toJson()).toList(),
+        );
+        _localDailyLogDirty = false;
+      }
+      if (_isDisposed || _user?.authToken != token) return;
+      _remoteDailyLogLoaded = true;
+      _dailyLogSyncError = null;
+    } catch (error) {
+      if (_user?.authToken == token) {
+        _remoteDailyLogLoaded = false;
+        _dailyLogSyncError = error.toString();
+      }
+    }
+    if (!_isDisposed) notifyListeners();
+  }
+
+  Future<void> _uploadDailyLog() async {
+    final token = _user?.authToken;
+    if (token == null) return;
+    try {
+      await ApiService.saveDailyLog(
+        userToken: token,
+        date: _currentDay,
+        entries: _log.map((entry) => entry.toJson()).toList(),
+      );
+      if (_user?.authToken == token) {
+        _dailyLogSyncError = null;
+        _localDailyLogDirty = false;
+      }
+    } catch (error) {
+      if (_user?.authToken == token) {
+        _dailyLogSyncError = error.toString();
+      }
+    }
+  }
+
+  void _scheduleDayReset() {
+    _dayResetTimer?.cancel();
+    final now = _clock();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    _dayResetTimer = Timer(tomorrow.difference(now), () {
+      if (_isDisposed) return;
+      final dayChanged = _ensureCurrentDay();
+      notifyListeners();
+      if (dayChanged) unawaited(syncDailyLog());
+      _scheduleDayReset();
+    });
+  }
+
+  static String _dateKey(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final dayChanged = _ensureCurrentDay();
+    if (dayChanged) {
+      notifyListeners();
+      unawaited(syncDailyLog());
+    }
+    _scheduleDayReset();
+  }
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    _dayResetTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 }
 
 /// Makes [AppState] available to the widget tree.

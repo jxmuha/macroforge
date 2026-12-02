@@ -58,7 +58,8 @@ class _FoodSelectionPageState extends State<FoodSelectionPage> {
     final servings = await showServingSheet(context, food: food);
     if (servings == null || !mounted) return; // sheet dismissed
 
-    state.addLogEntry(food, servings);
+    await state.addLogEntry(food, servings);
+    if (!mounted) return;
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(

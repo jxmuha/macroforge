@@ -27,6 +27,20 @@ function auth_integer($value, int $min, int $max, string $label): int
     return $number;
 }
 
+function auth_issue_token(mysqli $database, int $userId, int $hours): string
+{
+    $token = bin2hex(random_bytes(32));
+    $tokenHash = hash('sha256', $token);
+    $statement = $database->prepare(
+        'INSERT INTO api_tokens (token_hash, user_id, expires_at)
+         VALUES (?, ?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? HOUR))'
+    );
+    $statement->bind_param('sii', $tokenHash, $userId, $hours);
+    $statement->execute();
+
+    return $token;
+}
+
 function auth_user_record(mysqli $database, int $id): array
 {
     $statement = $database->prepare(
@@ -101,8 +115,10 @@ try {
             throw $error;
         }
 
+        $userId = (int) $database->insert_id;
+        $token = auth_issue_token($database, $userId, 24);
         api_json_response(
-            ['user' => auth_user_record($database, $database->insert_id)],
+            ['token' => $token, 'user' => auth_user_record($database, $userId)],
             201
         );
     }
@@ -130,18 +146,11 @@ try {
 
         $user = auth_user_record($database, (int) $account['id']);
         if (!$isAdmin) {
-            api_json_response(['user' => $user]);
+            $token = auth_issue_token($database, (int) $account['id'], 24);
+            api_json_response(['token' => $token, 'user' => $user]);
         }
 
-        $token = bin2hex(random_bytes(32));
-        $tokenHash = hash('sha256', $token);
-        $userId = (int) $account['id'];
-        $tokenStatement = $database->prepare(
-            'INSERT INTO api_tokens (token_hash, user_id, expires_at)
-             VALUES (?, ?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 8 HOUR))'
-        );
-        $tokenStatement->bind_param('si', $tokenHash, $userId);
-        $tokenStatement->execute();
+        $token = auth_issue_token($database, (int) $account['id'], 8);
 
         api_json_response(['token' => $token, 'user' => $user]);
     }

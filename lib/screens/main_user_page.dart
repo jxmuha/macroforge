@@ -39,6 +39,36 @@ class MainUserPage extends StatelessWidget {
                   child: _Header(user: user, state: state),
                 ),
               ),
+              if (state.dailyLogPersistenceError case final error?)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    child: Text(
+                      'Could not save today’s log on this device: $error',
+                      style: const TextStyle(color: AppColors.orange),
+                    ),
+                  ),
+                ),
+              if (state.dailyLogSyncError case final error?)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Could not sync today’s log: $error',
+                            style: const TextStyle(color: AppColors.orange),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () async => state.syncDailyLog(),
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
@@ -312,14 +342,16 @@ class _LogTile extends StatelessWidget {
       initialServings: entry.servings,
       confirmLabel: 'Save changes',
     );
-    if (servings != null) state.updateLogServings(entry.id, servings);
+    if (servings != null) {
+      await state.updateLogServings(entry.id, servings);
+    }
   }
 
   /// Removes the entry and offers an UNDO.
-  void _delete(BuildContext context) {
+  Future<void> _delete(BuildContext context) async {
     final state = AppScope.read(context);
     final messenger = ScaffoldMessenger.of(context);
-    state.removeLogEntry(entry.id);
+    await state.removeLogEntry(entry.id);
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -327,7 +359,7 @@ class _LogTile extends StatelessWidget {
           content: Text('Removed ${entry.food.name}'),
           action: SnackBarAction(
             label: 'UNDO',
-            onPressed: () => state.restoreLogEntry(entry),
+            onPressed: () async => state.restoreLogEntry(entry),
           ),
         ),
       );

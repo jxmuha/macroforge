@@ -1,8 +1,8 @@
 # MacroForge
 
 A dark-mode macro-tracking app built with Flutter. Food data, user accounts,
-and admin authentication use a PHP/MySQL API running in XAMPP. The daily food
-log is still demo-only and stored in memory.
+and admin authentication use a PHP/MySQL API running in XAMPP. Daily food logs
+are stored locally per account and automatically reset at local midnight.
 
 ## Run it
 
@@ -47,7 +47,8 @@ lib/
 ```
 
 The eight starter foods are shared through the API. Admin-added foods can
-include a photo uploaded from the device. The daily food log remains in memory.
+include a photo uploaded from the device. Daily log entries sync to the API,
+are cached on the device, and are scoped to the local calendar day.
 The bundled starter photo credits are listed in
 `images/food-photo-attributions.md`.
 
@@ -66,11 +67,13 @@ The bundled starter photo credits are listed in
    other admin-added foods.
 4. In the same database, import `backend\macroforge_api\auth_schema.sql`. It
    creates admin-session storage and seeds the development admin account.
-5. Make sure Apache can write to `C:\xampp\htdocs\macroforge_api\uploads`.
+5. Import `backend\macroforge_api\daily_log_schema.sql` to create daily log
+   storage. Copy `daily_log.php` with the other API files when deploying.
+6. Make sure Apache can write to `C:\xampp\htdocs\macroforge_api\uploads`.
    Admin uploads accept JPEG, PNG, and WebP files up to 5 MB. If PHP's upload
    limits are lower, set `upload_max_filesize` to `5M` and `post_max_size` to
    at least `6M` in `php.ini`, then restart Apache.
-6. On an Android emulator, run the app with its default API URL:
+7. On an Android emulator, run the app with its default API URL:
 
    ```bash
    flutter run
@@ -78,7 +81,7 @@ The bundled starter photo credits are listed in
 
    The default `http://10.0.2.2/macroforge_api` address reaches the Windows
    host from the standard Android emulator.
-7. On a physical phone, connect it to the same Wi-Fi as the PC, find the PC's
+8. On a physical phone, connect it to the same Wi-Fi as the PC, find the PC's
    IPv4 address with `ipconfig`, then pass that address when launching Flutter:
 
    ```bash
@@ -86,14 +89,14 @@ The bundled starter photo credits are listed in
    ```
 
    Allow Apache through Windows Firewall if the phone cannot reach it.
-8. Confirm the API responds by opening
+9. Confirm the API responds by opening
    `http://YOUR_HOST/macroforge_api/get_foods.php` in a browser. It should show
    a JSON array.
 
 User registration saves account targets and a one-way password hash; the login
-screen checks those credentials against MySQL. Admin login is also checked
-against MySQL, and its temporary token is required to add foods. The daily
-food log is still local-only.
+screen checks those credentials against MySQL. Admin login is also checked against MySQL, and its temporary token is
+required to add foods. User logins receive a separate token for syncing daily
+entries; these tokens expire after 24 hours.
 
 The development admin credentials are **ADMIN001** / **forge2026**. Change
 them before using this beyond local development. The API permits cross-origin

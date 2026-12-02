@@ -87,7 +87,8 @@ class _SignUpPageState extends State<SignUpPage> {
             );
       if (!mounted) return;
 
-      state.signIn(profile);
+      await state.signIn(profile);
+      if (!mounted) return;
       // Replace the whole stack so "back" never returns to the form.
       Navigator.of(context)
           .pushNamedAndRemoveUntil(Routes.main, (route) => false);

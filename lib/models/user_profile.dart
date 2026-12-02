@@ -7,6 +7,7 @@ class UserProfile {
     required this.proteinTarget,
     required this.carbsTarget,
     required this.fatTarget,
+    this.authToken,
   });
 
   final String name;
@@ -15,6 +16,7 @@ class UserProfile {
   final int proteinTarget;
   final int carbsTarget;
   final int fatTarget;
+  final String? authToken;
 
   String get firstName {
     final parts = name.trim().split(RegExp(r'\s+'));
