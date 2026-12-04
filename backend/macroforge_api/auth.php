@@ -27,6 +27,18 @@ function auth_integer($value, int $min, int $max, string $label): int
     return $number;
 }
 
+function auth_decimal($value, float $min, float $max, string $label): float
+{
+    if (!is_numeric($value)) {
+        api_json_response(['error' => $label . ' is outside the allowed range.'], 400);
+    }
+    $number = (float) $value;
+    if (!is_finite($number) || $number < $min || $number > $max) {
+        api_json_response(['error' => $label . ' is outside the allowed range.'], 400);
+    }
+    return $number;
+}
+
 function auth_issue_token(mysqli $database, int $userId, int $hours): string
 {
     $token = bin2hex(random_bytes(32));
@@ -45,7 +57,7 @@ function auth_user_record(mysqli $database, int $id): array
 {
     $statement = $database->prepare(
         'SELECT id, full_name, email, target_calories, target_protein,
-                target_carbs, target_fat
+                target_carbs, target_fat, goal, height_cm, weight_kg
          FROM users WHERE id = ? LIMIT 1'
     );
     $statement->bind_param('i', $id);
@@ -63,6 +75,9 @@ function auth_user_record(mysqli $database, int $id): array
         'target_protein' => (int) ($user['target_protein'] ?? 180),
         'target_carbs' => (int) ($user['target_carbs'] ?? 220),
         'target_fat' => (int) ($user['target_fat'] ?? 70),
+        'goal' => $user['goal'],
+        'height_cm' => (float) $user['height_cm'],
+        'weight_kg' => (float) $user['weight_kg'],
     ];
 }
 
@@ -88,23 +103,33 @@ try {
         $protein = auth_integer($input['protein_target'] ?? null, 0, 1000, 'Protein target');
         $carbs = auth_integer($input['carbs_target'] ?? null, 0, 1000, 'Carbohydrate target');
         $fat = auth_integer($input['fat_target'] ?? null, 0, 1000, 'Fat target');
+        $goal = $input['goal'] ?? 'maintain';
+        if (!is_string($goal) || !in_array($goal, ['lose', 'maintain', 'gain'], true)) {
+            api_json_response(['error' => 'Choose a valid goal.'], 400);
+        }
+        $heightCm = auth_decimal($input['height_cm'] ?? 175, 100, 250, 'Height');
+        $weightKg = auth_decimal($input['weight_kg'] ?? 75, 30, 350, 'Weight');
         $passwordHash = password_hash($password, PASSWORD_DEFAULT);
 
         $statement = $database->prepare(
             'INSERT INTO users
                 (full_name, email, password_hash, target_calories,
-                 target_protein, target_carbs, target_fat, is_admin)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 0)'
+                 target_protein, target_carbs, target_fat, goal, height_cm,
+                 weight_kg, is_admin)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)'
         );
         $statement->bind_param(
-            'sssiiii',
+            'sssiiiisdd',
             $name,
             $email,
             $passwordHash,
             $calories,
             $protein,
             $carbs,
-            $fat
+            $fat,
+            $goal,
+            $heightCm,
+            $weightKg
         );
         try {
             $statement->execute();
@@ -121,6 +146,44 @@ try {
             ['token' => $token, 'user' => auth_user_record($database, $userId)],
             201
         );
+    }
+
+    if ($action === 'update_weight') {
+        $userId = api_require_user($database);
+        $weightKg = auth_decimal($input['weight_kg'] ?? null, 30, 350, 'Weight');
+        $calories = array_key_exists('target_calories', $input)
+            ? auth_integer($input['target_calories'], 800, 6000, 'Calories')
+            : null;
+        $protein = array_key_exists('target_protein', $input)
+            ? auth_integer($input['target_protein'], 0, 1000, 'Protein target')
+            : null;
+        $carbs = array_key_exists('target_carbs', $input)
+            ? auth_integer($input['target_carbs'], 0, 1000, 'Carbohydrate target')
+            : null;
+        $fat = array_key_exists('target_fat', $input)
+            ? auth_integer($input['target_fat'], 0, 1000, 'Fat target')
+            : null;
+
+        $statement = $database->prepare(
+            'UPDATE users
+             SET weight_kg = ?,
+                 target_calories = COALESCE(?, target_calories),
+                 target_protein = COALESCE(?, target_protein),
+                 target_carbs = COALESCE(?, target_carbs),
+                 target_fat = COALESCE(?, target_fat)
+             WHERE id = ?'
+        );
+        $statement->bind_param(
+            'diiiii',
+            $weightKg,
+            $calories,
+            $protein,
+            $carbs,
+            $fat,
+            $userId
+        );
+        $statement->execute();
+        api_json_response(['user' => auth_user_record($database, $userId)]);
     }
 
     if ($action === 'login' || $action === 'admin_login') {

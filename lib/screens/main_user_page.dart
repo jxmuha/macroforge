@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/log_entry.dart';
 import '../models/user_profile.dart';
@@ -6,7 +7,9 @@ import '../routes.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
+import '../utils/validators.dart';
 import '../widgets/app_card.dart';
+import '../widgets/app_text_field.dart';
 import '../widgets/backdrop.dart';
 import '../widgets/calorie_ring.dart';
 import '../widgets/gradient_button.dart';
@@ -69,6 +72,12 @@ class MainUserPage extends StatelessWidget {
                     ),
                   ),
                 ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                  child: _WeightTrackerCard(user: user, state: state),
+                ),
+              ),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
@@ -167,7 +176,10 @@ class _Header extends StatelessWidget {
                   );
                 } else if (value == 'signout') {
                   // Navigate first, then clear state.
-                  nav.pushNamedAndRemoveUntil(Routes.signUp, (r) => false);
+                  nav.pushNamedAndRemoveUntil(
+                    Routes.onboarding,
+                    (r) => false,
+                  );
                   state.signOut();
                 }
               },
@@ -244,6 +256,221 @@ class _Pill extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _WeightTrackerCard extends StatelessWidget {
+  const _WeightTrackerCard({required this.user, required this.state});
+
+  final UserProfile user;
+  final AppState state;
+
+  Future<void> _editWeight(BuildContext context) async {
+    final result = await showDialog<_WeightEditResult>(
+      context: context,
+      builder: (context) => _WeightEditDialog(initialWeight: user.weightKg),
+    );
+    if (result == null) return;
+    await state.updateUserWeight(
+      result.weightKg,
+      recalculateTargets: result.recalculateTargets,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final goalLabel = switch (user.goal) {
+      'lose' => 'Lose Weight',
+      'gain' => 'Gain Weight',
+      _ => 'Maintain',
+    };
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(18, 16, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text('WEIGHT TRACKER', style: AppText.label),
+              ),
+              _Pill(
+                icon: Icons.track_changes_rounded,
+                label: goalLabel,
+                color: AppColors.neon,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => _editWeight(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${user.weightKg.toStringAsFixed(1)} kg',
+                          style: AppText.h1.copyWith(fontSize: 28),
+                        ),
+                        const SizedBox(height: 2),
+                        const Text('Tap to enter exact weight',
+                            style: AppText.caption),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Decrease weight by 0.5 kg',
+                onPressed: user.weightKg <= 30
+                    ? null
+                    : () => state.updateUserWeight(user.weightKg - 0.5),
+                icon: const Icon(Icons.remove_circle_outline_rounded),
+                color: AppColors.textMuted,
+              ),
+              IconButton(
+                tooltip: 'Increase weight by 0.5 kg',
+                onPressed: user.weightKg >= 350
+                    ? null
+                    : () => state.updateUserWeight(user.weightKg + 0.5),
+                icon: const Icon(Icons.add_circle_outline_rounded),
+                color: AppColors.neon,
+              ),
+            ],
+          ),
+          if (state.weightSyncError != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Weight is saved on this device but could not sync: '
+              '${state.weightSyncError}',
+              style: const TextStyle(color: AppColors.orange),
+            ),
+          ],
+          if (state.weightPersistenceError != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Could not cache this weight on the device: '
+              '${state.weightPersistenceError}',
+              style: const TextStyle(color: AppColors.orange),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _WeightEditResult {
+  const _WeightEditResult(this.weightKg, this.recalculateTargets);
+
+  final double weightKg;
+  final bool recalculateTargets;
+}
+
+class _WeightEditDialog extends StatefulWidget {
+  const _WeightEditDialog({required this.initialWeight});
+
+  final double initialWeight;
+
+  @override
+  State<_WeightEditDialog> createState() => _WeightEditDialogState();
+}
+
+class _WeightEditDialogState extends State<_WeightEditDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _weight;
+  bool _recalculateTargets = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _weight = TextEditingController(
+      text: widget.initialWeight.toStringAsFixed(1),
+    );
+  }
+
+  @override
+  void dispose() {
+    _weight.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    Navigator.of(context).pop(
+      _WeightEditResult(
+        double.parse(_weight.text.trim()),
+        _recalculateTargets,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.surfaceAlt,
+      title: const Text('Update weight'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AppTextField(
+              controller: _weight,
+              label: 'Weight (kg)',
+              icon: Icons.monitor_weight_outlined,
+              suffixText: 'kg',
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+              ],
+              validator: _validateWeight,
+            ),
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _recalculateTargets,
+              activeColor: AppColors.neon,
+              checkColor: AppColors.onAccent,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text(
+                'Recalculate daily calorie target for this weight',
+                style: AppText.caption,
+              ),
+              onChanged: (value) => setState(
+                () => _recalculateTargets = value ?? false,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _save,
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+
+  String? _validateWeight(String? value) {
+    final required = Validators.required(value, 'Weight');
+    if (required != null) return required;
+    final parsed = double.tryParse(value!.trim());
+    if (parsed == null || !parsed.isFinite) return 'Numbers only';
+    if (parsed < 30 || parsed > 350) return 'Enter 30–350 kg';
+    return null;
   }
 }
 

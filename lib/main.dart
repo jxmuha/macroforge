@@ -42,7 +42,7 @@ class _MacroForgeAppState extends State<MacroForgeApp> {
         theme: AppTheme.dark(),
         darkTheme: AppTheme.dark(),
         themeMode: ThemeMode.dark,
-        // '/' resolves to the SignUpPage (see Routes.generate).
+        // '/' resolves to the goal onboarding page (see Routes.generate).
         onGenerateRoute: (settings) => Routes.generate(settings, _state),
       ),
     );

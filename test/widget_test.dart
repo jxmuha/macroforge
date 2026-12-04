@@ -5,19 +5,21 @@ import 'package:macroforge/main.dart';
 import 'package:macroforge/models/food_item.dart';
 import 'package:macroforge/models/user_profile.dart';
 import 'package:macroforge/state/app_state.dart';
+import 'package:macroforge/utils/calorie_calculator.dart';
 import 'package:macroforge/widgets/food_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('App opens on the sign-up page', (tester) async {
+  testWidgets('App opens on goal onboarding', (tester) async {
     await tester.pumpWidget(const MacroForgeApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Create Account'), findsOneWidget);
-    expect(find.text('Admin Login'), findsOneWidget);
+    expect(find.text('Build a plan\nthat fits you.'), findsOneWidget);
+    expect(find.text('Continue to Sign Up'), findsOneWidget);
+    expect(find.text('Lose Weight'), findsOneWidget);
   });
 
-  testWidgets('Existing users can switch to the login form', (tester) async {
+  testWidgets('Onboarding login link opens the login form', (tester) async {
     await tester.pumpWidget(const MacroForgeApp());
     await tester.pumpAndSettle();
 
@@ -29,6 +31,57 @@ void main() {
     expect(find.text('Log In'), findsOneWidget);
     expect(find.text('Full name'), findsNothing);
     expect(find.text('DAILY TARGETS'), findsNothing);
+  });
+
+  testWidgets('Onboarding passes the selected goal and calculated targets',
+      (tester) async {
+    await tester.pumpWidget(const MacroForgeApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Gain Weight'));
+    final continueButton = find.text('Continue to Sign Up');
+    await tester.ensureVisible(continueButton);
+    await tester.tap(continueButton);
+    await tester.pumpAndSettle();
+
+    expect(
+        find.textContaining('Gain Weight · 175 cm · 75.0 kg'), findsOneWidget);
+    expect(find.text('2930'), findsOneWidget);
+  });
+
+  test('Calorie calculator applies goal changes and clamps its result', () {
+    final maintain = calculateCalorieTargets(
+      goal: 'maintain',
+      heightCm: 175,
+      weightKg: 75,
+    );
+    final lose = calculateCalorieTargets(
+      goal: 'lose',
+      heightCm: 175,
+      weightKg: 75,
+    );
+    final gain = calculateCalorieTargets(
+      goal: 'gain',
+      heightCm: 175,
+      weightKg: 75,
+    );
+    final minimum = calculateCalorieTargets(
+      goal: 'lose',
+      heightCm: 100,
+      weightKg: 30,
+    );
+    final maximum = calculateCalorieTargets(
+      goal: 'gain',
+      heightCm: 250,
+      weightKg: 350,
+    );
+
+    expect(maintain.calories, 2530);
+    expect(lose.calories, 2030);
+    expect(gain.calories, 2930);
+    expect((gain.protein, gain.carbs, gain.fat), (220, 293, 98));
+    expect(minimum.calories, 800);
+    expect(maximum.calories, 6000);
   });
 
   test('Signing in does not create a demo food log', () async {
@@ -46,6 +99,43 @@ void main() {
 
     expect(state.foods, isEmpty);
     expect(state.logEntries, isEmpty);
+    state.dispose();
+  });
+
+  test('Weight updates cache per user and recalculate targets on request',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    const profile = UserProfile(
+      name: 'Weight User',
+      email: 'weight@example.com',
+      calorieTarget: 2400,
+      proteinTarget: 180,
+      carbsTarget: 240,
+      fatTarget: 80,
+      goal: 'maintain',
+      heightCm: 175,
+      weightKg: 75,
+    );
+    await state.signIn(profile);
+
+    await state.updateUserWeight(80.04, recalculateTargets: true);
+    expect(state.user?.weightKg, 80);
+    expect(state.user?.calorieTarget, 2600);
+    expect(state.user?.proteinTarget, 195);
+    expect(state.user?.carbsTarget, 260);
+    expect(state.user?.fatTarget, 87);
+
+    await state.updateUserWeight(81);
+    expect(state.user?.weightKg, 81);
+    expect(state.user?.calorieTarget, 2600);
+
+    final preferences = await SharedPreferences.getInstance();
+    final cached = preferences.getString(
+      'macroforge.userWeight.weight%40example.com',
+    );
+    expect(cached, isNotNull);
+    expect(cached, contains('"weight_kg":81.0'));
     state.dispose();
   });
 

@@ -6,13 +6,33 @@ import '../routes.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/validators.dart';
+import '../widgets/app_card.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/backdrop.dart';
 import '../widgets/gradient_button.dart';
 
 /// Onboarding form: account details + daily calorie / macro targets.
 class SignUpPage extends StatefulWidget {
-  const SignUpPage({super.key});
+  const SignUpPage({
+    super.key,
+    this.goal = 'maintain',
+    this.heightCm = 175.0,
+    this.weightKg = 75.0,
+    this.initialCalories = 2400,
+    this.initialProtein = 180,
+    this.initialCarbs = 240,
+    this.initialFat = 80,
+    this.initialLoginMode = false,
+  });
+
+  final String goal;
+  final double heightCm;
+  final double weightKg;
+  final int initialCalories;
+  final int initialProtein;
+  final int initialCarbs;
+  final int initialFat;
+  final bool initialLoginMode;
 
   @override
   State<SignUpPage> createState() => _SignUpPageState();
@@ -23,16 +43,26 @@ class _SignUpPageState extends State<SignUpPage> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
-  final _calories = TextEditingController(text: '2400');
-  final _protein = TextEditingController(text: '180');
-  final _carbs = TextEditingController(text: '240');
-  final _fat = TextEditingController(text: '80');
+  late final TextEditingController _calories;
+  late final TextEditingController _protein;
+  late final TextEditingController _carbs;
+  late final TextEditingController _fat;
 
   /// Once the user edits a macro by hand we stop auto-filling them.
   bool _macrosEdited = false;
-  bool _isLogin = false;
+  late bool _isLogin;
   bool _loading = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _calories = TextEditingController(text: widget.initialCalories.toString());
+    _protein = TextEditingController(text: widget.initialProtein.toString());
+    _carbs = TextEditingController(text: widget.initialCarbs.toString());
+    _fat = TextEditingController(text: widget.initialFat.toString());
+    _isLogin = widget.initialLoginMode;
+  }
 
   @override
   void dispose() {
@@ -84,6 +114,9 @@ class _SignUpPageState extends State<SignUpPage> {
               proteinTarget: int.parse(_protein.text.trim()),
               carbsTarget: int.parse(_carbs.text.trim()),
               fatTarget: int.parse(_fat.text.trim()),
+              goal: widget.goal,
+              heightCm: widget.heightCm,
+              weightKg: widget.weightKg,
             );
       if (!mounted) return;
 
@@ -143,6 +176,17 @@ class _SignUpPageState extends State<SignUpPage> {
 
                       // ---- Account ----
                       if (!_isLogin) ...[
+                        _GoalSummary(
+                          goal: widget.goal,
+                          heightCm: widget.heightCm,
+                          weightKg: widget.weightKg,
+                          onChange: () =>
+                              Navigator.of(context).pushNamedAndRemoveUntil(
+                            Routes.onboarding,
+                            (route) => false,
+                          ),
+                        ),
+                        const SizedBox(height: 20),
                         AppTextField(
                           controller: _name,
                           label: 'Full name',
@@ -319,6 +363,49 @@ class _Brand extends StatelessWidget {
         const SizedBox(width: 12),
         const Text('MacroForge', style: AppText.h2),
       ],
+    );
+  }
+}
+
+class _GoalSummary extends StatelessWidget {
+  const _GoalSummary({
+    required this.goal,
+    required this.heightCm,
+    required this.weightKg,
+    required this.onChange,
+  });
+
+  final String goal;
+  final double heightCm;
+  final double weightKg;
+  final VoidCallback onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final goalLabel = switch (goal) {
+      'lose' => 'Lose Weight',
+      'gain' => 'Gain Weight',
+      _ => 'Maintain Weight',
+    };
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+      child: Row(
+        children: [
+          const Icon(Icons.track_changes_rounded, color: AppColors.neon),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '$goalLabel · ${heightCm.toStringAsFixed(0)} cm · '
+              '${weightKg.toStringAsFixed(1)} kg',
+              style: AppText.body,
+            ),
+          ),
+          TextButton(
+            onPressed: onChange,
+            child: const Text('Change'),
+          ),
+        ],
+      ),
     );
   }
 }

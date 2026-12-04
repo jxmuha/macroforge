@@ -3,16 +3,40 @@ import 'package:flutter/material.dart';
 import 'screens/admin_food_addition_page.dart';
 import 'screens/admin_login_page.dart';
 import 'screens/food_selection_page.dart';
+import 'screens/goal_onboarding_page.dart';
 import 'screens/main_user_page.dart';
 import 'screens/sign_up_page.dart';
 import 'state/app_state.dart';
+
+class SignUpArguments {
+  const SignUpArguments({
+    this.goal,
+    this.heightCm,
+    this.weightKg,
+    this.initialCalories,
+    this.initialProtein,
+    this.initialCarbs,
+    this.initialFat,
+    this.initialLoginMode = false,
+  });
+
+  final String? goal;
+  final double? heightCm;
+  final double? weightKg;
+  final int? initialCalories;
+  final int? initialProtein;
+  final int? initialCarbs;
+  final int? initialFat;
+  final bool initialLoginMode;
+}
 
 /// Central place for route names, route construction (with a shared
 /// fade + slide transition) and a few navigation helpers.
 class Routes {
   Routes._();
 
-  static const String signUp = '/';
+  static const String onboarding = '/';
+  static const String signUp = '/signup';
   static const String main = '/main';
   static const String food = '/food';
   static const String adminLogin = '/admin-login';
@@ -23,12 +47,32 @@ class Routes {
   static Route<dynamic> generate(RouteSettings settings, AppState state) {
     final Widget page;
     switch (settings.name) {
+      case onboarding:
+        page = const GoalOnboardingPage();
+        break;
+      case signUp:
+        final arguments = settings.arguments;
+        final signupArguments =
+            arguments is SignUpArguments ? arguments : const SignUpArguments();
+        page = SignUpPage(
+          goal: signupArguments.goal ?? 'maintain',
+          heightCm: signupArguments.heightCm ?? 175.0,
+          weightKg: signupArguments.weightKg ?? 75.0,
+          initialCalories: signupArguments.initialCalories ?? 2400,
+          initialProtein: signupArguments.initialProtein ?? 180,
+          initialCarbs: signupArguments.initialCarbs ?? 240,
+          initialFat: signupArguments.initialFat ?? 80,
+          initialLoginMode: signupArguments.initialLoginMode,
+        );
+        break;
       case main:
-        page = state.user == null ? const SignUpPage() : const MainUserPage();
+        page = state.user == null
+            ? const GoalOnboardingPage()
+            : const MainUserPage();
         break;
       case food:
         page = state.user == null
-            ? const SignUpPage()
+            ? const GoalOnboardingPage()
             : const FoodSelectionPage();
         break;
       case adminLogin:
@@ -39,9 +83,8 @@ class Routes {
             ? const AdminFoodAdditionPage()
             : const AdminLoginPage();
         break;
-      case signUp:
       default:
-        page = const SignUpPage();
+        page = const GoalOnboardingPage();
     }
     return _fadeSlide<dynamic>(page, settings);
   }
@@ -91,5 +134,5 @@ class Routes {
   }
 
   static String _home(BuildContext context) =>
-      AppScope.read(context).user != null ? main : signUp;
+      AppScope.read(context).user != null ? main : onboarding;
 }

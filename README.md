@@ -20,11 +20,13 @@ Needs a recent Flutter stable (Dart 3.6+). `DropdownButtonFormField.initialValue
 ## Flow
 
 ```
-Sign Up ──Create Account──▶ Dashboard ──Add Food──▶ Food Selection
-   │                           │  ▲                       │
-   │ Admin Login               │  └──── Add to Log ───────┘
-   ▼                           │ menu ▸ Admin portal
-Admin Login ──Authenticate──▶ Admin Food Addition ──▶ Back to Dashboard / Sign Up
+Goal Onboarding ──Continue──▶ Sign Up ──Create Account──▶ Dashboard
+       │                                                  │  ▲
+       └──Log in──▶ Sign Up (login mode)                  ├──Add Food──▶ Food Selection
+                                                          │                │
+                                                          └──Weight Tracker└──Add to Log
+                                                               menu ▸ Admin portal
+Admin Login ──Authenticate──▶ Admin Food Addition ──▶ Back to Dashboard / Onboarding
 ```
 
 Admin demo credentials: **ADMIN001** / **forge2026** (see `lib/state/app_state.dart`).
@@ -43,7 +45,7 @@ lib/
   utils/                    formatting + form validators
   widgets/                  GradientButton, AppTextField, CalorieRing, MacroBar,
                             FoodCard, serving bottom sheet, ...
-  screens/                  the five pages
+  screens/                  onboarding, account, dashboard, food and admin pages
 ```
 
 The eight starter foods are shared through the API. Admin-added foods can
@@ -69,11 +71,13 @@ The bundled starter photo credits are listed in
    creates admin-session storage and seeds the development admin account.
 5. Import `backend\macroforge_api\daily_log_schema.sql` to create daily log
    storage. Copy `daily_log.php` with the other API files when deploying.
-6. Make sure Apache can write to `C:\xampp\htdocs\macroforge_api\uploads`.
+6. Import `backend\macroforge_api\user_weight_goal_migration.sql` to add user
+   goals and height/weight fields. Copy the updated `auth.php` when deploying.
+7. Make sure Apache can write to `C:\xampp\htdocs\macroforge_api\uploads`.
    Admin uploads accept JPEG, PNG, and WebP files up to 5 MB. If PHP's upload
    limits are lower, set `upload_max_filesize` to `5M` and `post_max_size` to
    at least `6M` in `php.ini`, then restart Apache.
-7. On an Android emulator, run the app with its default API URL:
+8. On an Android emulator, run the app with its default API URL:
 
    ```bash
    flutter run
@@ -81,7 +85,7 @@ The bundled starter photo credits are listed in
 
    The default `http://10.0.2.2/macroforge_api` address reaches the Windows
    host from the standard Android emulator.
-8. On a physical phone, connect it to the same Wi-Fi as the PC, find the PC's
+9. On a physical phone, connect it to the same Wi-Fi as the PC, find the PC's
    IPv4 address with `ipconfig`, then pass that address when launching Flutter:
 
    ```bash
@@ -89,14 +93,16 @@ The bundled starter photo credits are listed in
    ```
 
    Allow Apache through Windows Firewall if the phone cannot reach it.
-9. Confirm the API responds by opening
+10. Confirm the API responds by opening
    `http://YOUR_HOST/macroforge_api/get_foods.php` in a browser. It should show
    a JSON array.
 
 User registration saves account targets and a one-way password hash; the login
 screen checks those credentials against MySQL. Admin login is also checked against MySQL, and its temporary token is
 required to add foods. User logins receive a separate token for syncing daily
-entries; these tokens expire after 24 hours.
+entries and weight updates; these tokens expire after 24 hours. Users can
+adjust their weight on the dashboard and optionally recalculate their daily
+calorie and macro targets.
 
 The development admin credentials are **ADMIN001** / **forge2026**. Change
 them before using this beyond local development. The API permits cross-origin

@@ -8,6 +8,7 @@ import '../api_services.dart';
 import '../models/food_item.dart';
 import '../models/log_entry.dart';
 import '../models/user_profile.dart';
+import '../utils/calorie_calculator.dart';
 
 /// App-wide state. Foods and accounts use the API; the daily log stays local.
 /// Screens read it through [AppScope] and rebuild on [notifyListeners].
@@ -21,6 +22,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   static const String _dailyLogPrefix = 'macroforge.dailyLog.';
+  static const String _weightPrefix = 'macroforge.userWeight.';
   final List<FoodItem> _foods;
   final List<LogEntry> _log = [];
   final DateTime Function() _clock;
@@ -29,6 +31,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   String? _dailyLogPersistenceError;
   String? _dailyLogSyncError;
   Future<void> _pendingDailyLogSave = Future<void>.value();
+  Future<void> _pendingWeightUpdate = Future<void>.value();
   Timer? _dayResetTimer;
   int _nextLogId = 0;
   bool _isDisposed = false;
@@ -40,6 +43,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   bool _isLoadingFoods = false;
   bool _foodsLoaded = false;
   String? _foodsLoadError;
+  String? _weightSyncError;
+  String? _weightPersistenceError;
 
   // ---------------------------------------------------------------- getters
 
@@ -50,6 +55,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   String? get foodsLoadError => _foodsLoadError;
   String? get dailyLogPersistenceError => _dailyLogPersistenceError;
   String? get dailyLogSyncError => _dailyLogSyncError;
+  String? get weightSyncError => _weightSyncError;
+  String? get weightPersistenceError => _weightPersistenceError;
 
   List<FoodItem> get foods => List<FoodItem>.unmodifiable(_foods);
 
@@ -90,10 +97,13 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _nextLogId = 0;
     _dailyLogPersistenceError = null;
     _dailyLogSyncError = null;
+    _weightSyncError = null;
+    _weightPersistenceError = null;
     _remoteDailyLogLoaded = profile.authToken == null;
     _localDailyLogDirty = false;
     _dailyLogKey =
         '$_dailyLogPrefix${Uri.encodeComponent(profile.email.toLowerCase())}';
+    await _restorePendingWeight();
     await _loadDailyLog();
     await syncDailyLog();
     if (_isDisposed) return;
@@ -108,6 +118,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _dailyLogKey = null;
     _remoteDailyLogLoaded = false;
     _localDailyLogDirty = false;
+    _weightSyncError = null;
+    _weightPersistenceError = null;
     notifyListeners();
   }
 
@@ -121,6 +133,135 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _isAdmin = false;
     _adminToken = null;
     notifyListeners();
+  }
+
+  Future<void> updateUserWeight(
+    double newWeightKg, {
+    bool recalculateTargets = false,
+  }) async {
+    final current = _user;
+    if (current == null) return;
+    if (!newWeightKg.isFinite || newWeightKg < 30 || newWeightKg > 350) {
+      throw RangeError.range(newWeightKg, 30, 350, 'newWeightKg');
+    }
+
+    final weightKg = (newWeightKg * 10).round() / 10;
+    final targets = recalculateTargets
+        ? calculateCalorieTargets(
+            goal: current.goal,
+            heightCm: current.heightCm,
+            weightKg: weightKg,
+          )
+        : null;
+    final updated = current.copyWith(
+      weightKg: weightKg,
+      calorieTarget: targets?.calories,
+      proteinTarget: targets?.protein,
+      carbsTarget: targets?.carbs,
+      fatTarget: targets?.fat,
+    );
+    _user = updated;
+    _weightSyncError = null;
+    _weightPersistenceError = null;
+    notifyListeners();
+
+    await _saveWeightCache(updated, syncPending: updated.authToken != null);
+
+    final operation = _pendingWeightUpdate.then((_) async {
+      final token = updated.authToken;
+      if (token == null) return;
+
+      try {
+        final saved = await ApiService.updateUserWeight(
+          userToken: token,
+          weightKg: updated.weightKg,
+          calorieTarget: targets?.calories,
+          proteinTarget: targets?.protein,
+          carbsTarget: targets?.carbs,
+          fatTarget: targets?.fat,
+        );
+        if (_isCurrentWeightUpdate(updated)) {
+          _user = saved;
+          _weightSyncError = null;
+          await _saveWeightCache(saved, syncPending: false);
+        }
+      } catch (error) {
+        if (_isCurrentWeightUpdate(updated)) {
+          _weightSyncError = error.toString();
+        }
+      }
+      if (!_isDisposed) notifyListeners();
+    });
+    _pendingWeightUpdate = operation;
+    await operation;
+  }
+
+  bool _isCurrentWeightUpdate(UserProfile expected) {
+    final current = _user;
+    return current != null &&
+        current.email == expected.email &&
+        current.authToken == expected.authToken &&
+        current.weightKg == expected.weightKg &&
+        current.calorieTarget == expected.calorieTarget &&
+        current.proteinTarget == expected.proteinTarget &&
+        current.carbsTarget == expected.carbsTarget &&
+        current.fatTarget == expected.fatTarget;
+  }
+
+  String _weightCacheKey(String email) =>
+      '$_weightPrefix${Uri.encodeComponent(email.toLowerCase())}';
+
+  Future<void> _saveWeightCache(
+    UserProfile profile, {
+    required bool syncPending,
+  }) async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setString(
+        _weightCacheKey(profile.email),
+        jsonEncode({
+          'weight_kg': profile.weightKg,
+          'target_calories': profile.calorieTarget,
+          'target_protein': profile.proteinTarget,
+          'target_carbs': profile.carbsTarget,
+          'target_fat': profile.fatTarget,
+          'sync_pending': syncPending,
+        }),
+      );
+      _weightPersistenceError = null;
+    } catch (error) {
+      _weightPersistenceError = error.toString();
+    }
+    if (!_isDisposed) notifyListeners();
+  }
+
+  Future<void> _restorePendingWeight() async {
+    final profile = _user;
+    if (profile == null) return;
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final stored = preferences.getString(_weightCacheKey(profile.email));
+      if (stored == null) return;
+      final decoded = jsonDecode(stored);
+      if (decoded is! Map<String, dynamic> ||
+          decoded['sync_pending'] != true ||
+          decoded['weight_kg'] is! num) {
+        return;
+      }
+      final weightKg = (decoded['weight_kg'] as num).toDouble();
+      if (!weightKg.isFinite || weightKg < 30 || weightKg > 350) return;
+      if (_user?.email != profile.email) return;
+      _user = profile.copyWith(
+        weightKg: weightKg,
+        calorieTarget: (decoded['target_calories'] as num?)?.toInt(),
+        proteinTarget: (decoded['target_protein'] as num?)?.toInt(),
+        carbsTarget: (decoded['target_carbs'] as num?)?.toInt(),
+        fatTarget: (decoded['target_fat'] as num?)?.toInt(),
+      );
+      _weightSyncError = 'A previous weight update could not be synced.';
+    } catch (error) {
+      _weightPersistenceError = error.toString();
+    }
   }
 
   // ------------------------------------------------------------------ foods

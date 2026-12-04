@@ -53,6 +53,9 @@ class ApiService {
     required int proteinTarget,
     required int carbsTarget,
     required int fatTarget,
+    required String goal,
+    required double heightCm,
+    required double weightKg,
   }) async {
     final response = await _authRequest({
       'action': 'register',
@@ -63,8 +66,52 @@ class ApiService {
       'protein_target': proteinTarget.toString(),
       'carbs_target': carbsTarget.toString(),
       'fat_target': fatTarget.toString(),
+      'goal': goal,
+      'height_cm': heightCm.toString(),
+      'weight_kg': weightKg.toString(),
     }, successStatus: 201);
     return _authenticatedUserFromJson(response);
+  }
+
+  static Future<UserProfile> updateUserWeight({
+    required String userToken,
+    required double weightKg,
+    int? calorieTarget,
+    int? proteinTarget,
+    int? carbsTarget,
+    int? fatTarget,
+  }) async {
+    final body = <String, dynamic>{
+      'action': 'update_weight',
+      'weight_kg': weightKg,
+    };
+    if (calorieTarget != null) body['target_calories'] = calorieTarget;
+    if (proteinTarget != null) body['target_protein'] = proteinTarget;
+    if (carbsTarget != null) body['target_carbs'] = carbsTarget;
+    if (fatTarget != null) body['target_fat'] = fatTarget;
+
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/auth.php'),
+          headers: {
+            'Authorization': 'Bearer $userToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(_timeout);
+    final decoded = _decodeResponse(response);
+    if (response.statusCode != 200 || decoded is! Map) {
+      throw Exception(_errorMessage(decoded, response.statusCode));
+    }
+    final user = decoded['user'];
+    if (user is! Map) {
+      throw const FormatException('The API did not return an updated user.');
+    }
+    return _userFromJson(
+      Map<String, dynamic>.from(user),
+      authToken: userToken,
+    );
   }
 
   static Future<UserProfile> loginUser({
@@ -110,7 +157,10 @@ class ApiService {
     throw Exception(_errorMessage(decoded, response.statusCode));
   }
 
-  static UserProfile _userFromJson(Map<String, dynamic> json) {
+  static UserProfile _userFromJson(
+    Map<String, dynamic> json, {
+    String? authToken,
+  }) {
     return UserProfile(
       name: json['full_name'] as String,
       email: json['email'] as String,
@@ -118,7 +168,10 @@ class ApiService {
       proteinTarget: (json['target_protein'] as num).toInt(),
       carbsTarget: (json['target_carbs'] as num).toInt(),
       fatTarget: (json['target_fat'] as num).toInt(),
-      authToken: json['token'] as String?,
+      goal: json['goal'] as String? ?? 'maintain',
+      heightCm: (json['height_cm'] as num?)?.toDouble() ?? 175.0,
+      weightKg: (json['weight_kg'] as num?)?.toDouble() ?? 75.0,
+      authToken: json['token'] as String? ?? authToken,
     );
   }
 
